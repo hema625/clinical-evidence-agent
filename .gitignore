@@ -1,0 +1,31 @@
+# Secrets — never commit. Only .env.example (dummy values) is tracked.
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+venv/
+
+# Tooling caches
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Local state: dev checkpointers and downloaded corpora are reproducible artifacts,
+# not source. Committing them would bloat history and desync from the ingestion code.
+*.sqlite
+*.sqlite3
+*.db
+data/
+ingestion/downloads/
+
+# OS
+.DS_Store

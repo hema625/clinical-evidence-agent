@@ -1,0 +1,90 @@
+# Model + tunable registry for every agent role.
+#
+# Why a YAML file instead of Python constants: model choice per role is an *experiment
+# variable* for the companion eval harness. Keeping it here means a model swap is a
+# zero-logic diff (reviewable at a glance) and this file's hash can key an eval run.
+# Code reads config; code never contains config.
+#
+# Model IDs are NOT validated against the provider at load time — an unknown model
+# surfaces as a loud provider error pointing back at this file (see agent/config.py).
+
+defaults:
+  provider: openai
+  temperature: 0.0
+  max_tokens: 2000
+
+roles:
+  # Routing decisions and claim verification get the strong model: a wrong route or a
+  # missed hallucination is expensive; a few cents per call is not.
+  supervisor:
+    model: gpt-4.1
+    temperature: 0.0
+    max_tokens: 500
+
+  planner:
+    model: gpt-4.1
+    temperature: 0.2 # slight diversity helps PICO decomposition cover the question
+    max_tokens: 1200
+
+  # Pure mechanical rewriting of a sub-query into PubMed search syntax — cheap model.
+  retriever_query:
+    model: gpt-4.1-mini
+    temperature: 0.0
+    max_tokens: 400
+
+  analyst:
+    model: gpt-4.1-mini
+    temperature: 0.0
+    max_tokens: 1500
+
+  critic:
+    model: gpt-4.1
+    temperature: 0.0 # determinism matters most here: the critic is the safety gate
+    max_tokens: 2000
+
+  synthesizer:
+    model: gpt-4.1
+    temperature: 0.3
+    max_tokens: 3000
+
+embeddings:
+  model: text-embedding-3-small
+  # Must match the pgvector column dimension; changing it requires a re-ingest.
+  dimensions: 1536
+
+limits:
+  # Supervisor routing loop. Hitting this yields status=failed_gracefully, not an error.
+  max_iterations: 12
+  # Critic revision loop. 2 is a cost/latency tradeoff: a third pass rarely changes the
+  # verdict but adds a full synthesize+critique round trip.
+  max_critic_revisions: 2
+  # Whole-run wall-clock budget enforced by the API layer.
+  run_timeout_s: 180
+
+retrieval:
+  pubmed_max_results: 20
+  vector_top_k: 8
+  # Cap on chunks handed to the synthesizer, after dedupe across sub-queries.
+  max_chunks_total: 24
+  chunk_size_tokens: 800
+  # Overlap keeps a claim that straddles a boundary retrievable from either chunk.
+  chunk_overlap_tokens: 120
+
+sandbox:
+  timeout_s: 10
+  memory_limit_mb: 512
+  network: false
+
+# USD per 1M tokens. Used to populate usage.cost_usd in the frozen result contract.
+# Every model named above must appear here — config load fails otherwise, because a
+# silently-missing price would report cost_usd as too low rather than as unknown.
+pricing:
+  gpt-4.1:
+    input_per_1m_usd: 2.00
+    output_per_1m_usd: 8.00
+  gpt-4.1-mini:
+    input_per_1m_usd: 0.40
+    output_per_1m_usd: 1.60
+  text-embedding-3-small:
+    input_per_1m_usd: 0.02
+    output_per_1m_usd: 0.00

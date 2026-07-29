@@ -1,0 +1,50 @@
+# One Postgres serves both LangGraph checkpoints and pgvector embeddings: at this scale
+# (~1k chunks) a dedicated vector DB would add a second service, connection string, and
+# backup story for no benefit.
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: clinical
+      POSTGRES_PASSWORD: clinical
+      POSTGRES_DB: clinical
+    ports:
+      # Host 5433 avoids colliding with a Postgres already on 5432; inside the compose
+      # network the port is still 5432.
+      - "5433:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./ingestion/sql:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U clinical -d clinical"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  app:
+    build: .
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      # Container-to-container: service name and the internal port.
+      DATABASE_URL: postgresql://clinical:clinical@postgres:5432/clinical
+      # Passed through empty rather than `:?` — compose interpolates the whole file even
+      # for `up -d postgres`, and requiring the key here would break the DB-only flow.
+      # The missing-key error belongs at first use (agent/config.py), not at parse time.
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      NCBI_API_KEY: ${NCBI_API_KEY:-}
+      ENVIRONMENT: ${ENVIRONMENT:-dev}
+      LOG_JSON: ${LOG_JSON:-true}
+    ports:
+      - "8000:8000"
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8000/health')\""]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+volumes:
+  pgdata:
